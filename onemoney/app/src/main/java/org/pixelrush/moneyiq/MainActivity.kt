@@ -9,7 +9,18 @@ import androidx.activity.enableEdgeToEdge
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.*
 import androidx.biometric.BiometricPrompt
+import android.view.WindowManager
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import org.syalosovetskyi.onemoney.util.AppLock
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
@@ -35,8 +46,12 @@ class MainActivity : FragmentActivity() {
 
     private val screenRequestId = mutableLongStateOf(0L)
     private val requestedScreen = mutableStateOf<String?>(null)
-    private var lastPausedAt = 0L
-    private var isUnlocked   = mutableStateOf(true)
+    // Холодний старт починається з CHECKING (порожній екран), а не з «розблоковано»:
+    // баланси не показуються, доки не прочитано налаштування захисту (#3950).
+    private val lockUi = mutableStateOf(if (AppLock.session.isUnlocked()) LockUi.UNLOCKED else LockUi.CHECKING)
+    private var authInProgress = false
+
+    private enum class LockUi { CHECKING, LOCKED, UNLOCKED }
 
     // Експорт сирих файлів бази з екрана «базу не відкрито» (#3949).
     private val exportDatabase = registerForActivityResult(
@@ -144,11 +159,11 @@ class MainActivity : FragmentActivity() {
 
             onemoneyTheme(darkTheme = darkTheme, accentColor = accentColor) {
                 OneMoneyThemeProvider(darkTheme = darkTheme) {
-                    val unlocked by isUnlocked
-                    if (!unlocked) {
-                        LockScreen(onUnlock = { triggerBiometric() })
-                    } else {
-                        onemoneyNavGraph(requestedScreen = requestedScreen.value, screenRequestId = screenRequestId.longValue)
+                    when (lockUi.value) {
+                        LockUi.UNLOCKED ->
+                            onemoneyNavGraph(requestedScreen = requestedScreen.value, screenRequestId = screenRequestId.longValue)
+                        LockUi.LOCKED -> LockScreen(onUnlock = { triggerBiometric() })
+                        LockUi.CHECKING -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
                     }
                 }
             }
@@ -162,41 +177,53 @@ class MainActivity : FragmentActivity() {
         requestedScreen.value = intent.getStringExtra("zerno.screen")
     }
 
-    override fun onPause() {
-        super.onPause()
-        lastPausedAt = System.currentTimeMillis()
+    override fun onStop() {
+        super.onStop()
+        AppLock.session.onBackground()
     }
 
-    override fun onResume() {
-        super.onResume()
+    override fun onStart() {
+        super.onStart()
         lifecycleScope.launch {
-            val settings = settingsRepository.settings.first()
-            if (settings.loginProtectionEnabled) {
-                val elapsed = System.currentTimeMillis() - lastPausedAt
-                if (elapsed > 30_000 && lastPausedAt > 0) {
-                    isUnlocked.value = false
-                    triggerBiometric()
-                }
-            } else {
-                isUnlocked.value = true
+            val protection = try {
+                settingsRepository.settings.first().loginProtectionEnabled
+            } catch (failure: Exception) {
+                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                // Не прочитали налаштування — безпечніше замкнути, ніж показати баланси.
+                CrashReporter.warning(TAG, "Could not read login protection setting; locking", failure)
+                true
             }
+            // Без превʼю балансів у «Недавніх», коли захист увімкнено.
+            if (protection) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            lockUi.value = if (AppLock.session.onForeground(protection)) LockUi.LOCKED else LockUi.UNLOCKED
         }
     }
 
     private fun triggerBiometric() {
+        if (authInProgress) return
         val bm = BiometricManager.from(this)
         val canAuth = bm.canAuthenticate(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)
         if (canAuth != BiometricManager.BIOMETRIC_SUCCESS) {
-            isUnlocked.value = true
+            // Ні біометрії, ні PIN на пристрої — замкнути нема чим; пускаємо, але видно в лозі.
+            android.util.Log.w(TAG, "Login protection on, but device cannot authenticate (code $canAuth)")
+            AppLock.session.onAuthenticationUnavailable()
+            lockUi.value = LockUi.UNLOCKED
             return
         }
+        authInProgress = true
 
         val executor = ContextCompat.getMainExecutor(this)
         val prompt = BiometricPrompt(this, executor, object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                isUnlocked.value = true
+                authInProgress = false
+                AppLock.session.onAuthenticated()
+                lockUi.value = LockUi.UNLOCKED
             }
             override fun onAuthenticationError(code: Int, msg: CharSequence) {
+                // Лишаємось на екрані блокування; кнопка «Розблокувати» дає повторити (lockout тощо).
+                authInProgress = false
+                android.util.Log.w(TAG, "Biometric error $code: $msg")
                 if (code == BiometricPrompt.ERROR_USER_CANCELED ||
                     code == BiometricPrompt.ERROR_NEGATIVE_BUTTON) {
                     finish()
@@ -217,7 +244,15 @@ class MainActivity : FragmentActivity() {
     }
 }
 
+private const val TAG = "MainActivity"
+
 @Composable
 private fun LockScreen(onUnlock: () -> Unit) {
     LaunchedEffect(Unit) { onUnlock() }
+    Box(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+        contentAlignment = Alignment.Center
+    ) {
+        Button(onClick = onUnlock) { Text(stringResource(R.string.lock_unlock)) }
+    }
 }
