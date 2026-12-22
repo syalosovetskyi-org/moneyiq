@@ -51,6 +51,8 @@ class onemoneyApp : Application() {
         }
 
         appScope.launch { seedInitialData() }
+        // Знімки бази перед міграцією живуть недовго: останній і не довше тижня (#3949).
+        appScope.launch { org.syalosovetskyi.onemoney.data.db.DatabaseOpenGuard.pruneExpiredSnapshots(this@onemoneyApp) }
         appScope.launch {
             settingsRepository.settings.map { Triple(it.monoflowUrl, it.monoflowToken, it.monoflowAutoSync) }
                 .distinctUntilChanged().collect { (url, token, auto) ->

@@ -142,6 +142,37 @@ class DatabaseOpenGuardTest {
         assertTrue(snapshot.path.startsWith(File(context.filesDir, "db-snapshots").path))
     }
 
+    private fun snapshotFile(name: String, modified: Long): File =
+        File(context.filesDir, "db-snapshots/$name").apply {
+            parentFile!!.mkdirs(); writeText("money"); setLastModified(modified)
+            File("$path-wal").apply { writeText("wal"); setLastModified(modified) }
+        }
+
+    @Test fun only_latest_fresh_snapshot_is_kept() {
+        val now = 1_000_000_000_000L
+        val newest = snapshotFile("onemoney-v33-3.db", now - 60_000)
+        val older = snapshotFile("onemoney-v32-2.db", now - 120_000)
+
+        assertTrue(DatabaseOpenGuard.pruneExpiredSnapshots(context, now))
+        assertTrue(newest.exists())
+        assertTrue("older snapshot removed", !older.exists() && !File("${older.path}-wal").exists())
+    }
+
+    @Test fun snapshot_older_than_max_age_is_removed() {
+        val now = 1_000_000_000_000L
+        val stale = snapshotFile("onemoney-v33-3.db", now - DatabaseOpenGuard.SNAPSHOT_MAX_AGE_MS - 1)
+
+        assertTrue(DatabaseOpenGuard.pruneExpiredSnapshots(context, now))
+        assertTrue(!stale.exists() && !File("${stale.path}-wal").exists())
+    }
+
+    @Test fun delete_snapshots_removes_everything() {
+        val snap = snapshotFile("onemoney-v33-3.db", System.currentTimeMillis())
+        assertTrue(DatabaseOpenGuard.deleteSnapshots(context))
+        assertTrue(!snap.exists() && !snap.parentFile!!.exists())
+        assertTrue("no dir is fine", DatabaseOpenGuard.deleteSnapshots(context))
+    }
+
     @Test fun raw_export_contains_database_file() {
         createCurrentDatabaseWithAccount()
         val out = java.io.ByteArrayOutputStream()

@@ -464,4 +464,6 @@
     <string name="db_blocked_export">Save database copy</string>
     <string name="db_export_done">Database copy saved</string>
     <string name="db_export_failed">Could not save the database copy</string>
+    <string name="db_export_auth_required">Identity confirmation is required to save the database copy</string>
+    <string name="db_snapshots_delete_failed">Could not delete pre-upgrade database copies</string>
 </resources>

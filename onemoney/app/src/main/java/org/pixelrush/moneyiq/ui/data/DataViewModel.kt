@@ -427,11 +427,21 @@ class DataViewModel @Inject constructor(
         }
     }
 
-    fun deleteAllData() {
+    fun deleteAllData(context: Context) {
         viewModelScope.launch(Dispatchers.IO) {
             txDao.deleteAllTransactions()
             accountDao.deleteAllAccounts()
             categoryDao.deleteAllCategories()
+            deleteDatabaseSnapshots(context)
+        }
+    }
+
+    /** Знімки бази перед міграцією (#3949) теж містять видалені дані — прибираємо й їх. */
+    private suspend fun deleteDatabaseSnapshots(context: Context) {
+        if (!org.syalosovetskyi.onemoney.data.db.DatabaseOpenGuard.deleteSnapshots(context)) {
+            withContext(Dispatchers.Main) {
+                Toast.makeText(context, context.getString(R.string.db_snapshots_delete_failed), Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -439,6 +449,7 @@ class DataViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             txDao.deleteAllTransactions()
             accountDao.resetAllBalances()
+            deleteDatabaseSnapshots(context)
             withContext(Dispatchers.Main) {
                 Toast.makeText(context, context.getString(R.string.data_all_tx_deleted), Toast.LENGTH_SHORT).show()
             }

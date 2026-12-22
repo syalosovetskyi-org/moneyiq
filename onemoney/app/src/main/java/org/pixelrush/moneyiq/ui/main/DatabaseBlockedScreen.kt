@@ -39,3 +39,17 @@ fun DatabaseBlockedScreen(state: DbOpenState.Blocked, onExport: () -> Unit) {
         }
     }
 }
+
+/** Що робити з натиском «Зберегти копію бази» (ревʼю безпеки #3949/#3950). */
+enum class ExportDecision { EXPORT_NOW, AUTHENTICATE, REFUSE }
+
+/**
+ * Експорт сирої бази — це всі фінанси одним файлом, тож при увімкненому захисті входу
+ * він можливий лише після свіжої біометрії/PIN. Пристрій не вміє автентифікувати —
+ * відмова (на відміну від входу в застосунок, де ми пускаємо).
+ */
+fun decideDatabaseExport(loginProtectionEnabled: Boolean, canAuthenticate: Boolean): ExportDecision = when {
+    !loginProtectionEnabled -> ExportDecision.EXPORT_NOW
+    canAuthenticate -> ExportDecision.AUTHENTICATE
+    else -> ExportDecision.REFUSE
+}

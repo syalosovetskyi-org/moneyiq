@@ -470,4 +470,6 @@
     <string name="db_blocked_export">Сохранить копию базы</string>
     <string name="db_export_done">Копия базы сохранена</string>
     <string name="db_export_failed">Не удалось сохранить копию базы</string>
+    <string name="db_export_auth_required">Для сохранения копии базы нужно подтверждение личности</string>
+    <string name="db_snapshots_delete_failed">Не удалось удалить копии базы перед обновлением</string>
 </resources>

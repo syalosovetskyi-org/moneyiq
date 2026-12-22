@@ -83,7 +83,9 @@ internal fun classifyDatabase(onDiskVersion: Int?, target: Int, migrations: List
 object DatabaseOpenGuard {
     private const val TAG = "DatabaseOpenGuard"
     private const val SNAPSHOT_DIR = "db-snapshots"
-    private const val KEEP_SNAPSHOTS = 3
+    /** Знімок потрібен, лише поки мігровану базу не перевірено життям: останній і не довше тижня. */
+    private const val KEEP_SNAPSHOTS = 1
+    internal const val SNAPSHOT_MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000
     private val COMPANION_SUFFIXES = listOf("", "-wal", "-shm", "-journal")
 
     @Volatile private var cached: DbOpenState? = null
@@ -135,24 +137,60 @@ object DatabaseOpenGuard {
             val part = File(source.path + suffix)
             if (part.exists()) part.copyTo(File(dir, base + suffix), overwrite = true)
         }
-        pruneSnapshots(dir, name.removeSuffix(".db"))
-        File(dir, base)
+        val snapshot = File(dir, base)
+        pruneSnapshots(dir, now)
+        snapshot
     } catch (failure: Exception) {
         CrashReporter.warning(TAG, "Pre-migration snapshot of $name v$fromVersion failed; migrating without it", failure)
         null
     }
 
-    private fun pruneSnapshots(dir: File, prefix: String) {
-        val mains = dir.listFiles { f -> f.name.startsWith("$prefix-v") && f.name.endsWith(".db") }
-            ?.sortedByDescending { it.lastModified() } ?: return
-        mains.drop(KEEP_SNAPSHOTS).forEach { old ->
-            COMPANION_SUFFIXES.forEach { suffix ->
-                val part = File(old.path + suffix)
-                if (part.exists() && !part.delete()) {
-                    CrashReporter.warning(TAG, "Could not prune old snapshot", IllegalStateException(part.name))
-                }
+    /**
+     * Лишає тільки найновіший знімок і лише молодший за [SNAPSHOT_MAX_AGE_MS]: у знімках
+     * повна копія фінансових даних, тримати їх довше, ніж треба для відкату міграції, не можна.
+     * Повертає false, якщо якийсь файл не вдалося видалити (причина — у CrashReporter).
+     */
+    internal fun pruneSnapshots(dir: File, now: Long): Boolean {
+        val mains = dir.listFiles { f -> f.name.endsWith(".db") }
+            ?.sortedByDescending { it.lastModified() } ?: return true
+        var ok = true
+        mains.forEachIndexed { index, main ->
+            if (index >= KEEP_SNAPSHOTS || now - main.lastModified() > SNAPSHOT_MAX_AGE_MS) {
+                ok = deleteSnapshotSet(main) && ok
             }
         }
+        return ok
+    }
+
+    private fun deleteSnapshotSet(main: File): Boolean {
+        var ok = true
+        COMPANION_SUFFIXES.forEach { suffix ->
+            val part = File(main.path + suffix)
+            if (part.exists() && !part.delete()) {
+                ok = false
+                CrashReporter.warning(TAG, "Could not delete database snapshot", IllegalStateException(part.name))
+            }
+        }
+        return ok
+    }
+
+    /** Після успішного старту: прибрати знімки, що відслужили (останній, ≤ 7 днів, лишається). */
+    fun pruneExpiredSnapshots(context: Context, now: Long = System.currentTimeMillis()): Boolean =
+        pruneSnapshots(File(context.filesDir, SNAPSHOT_DIR), now)
+
+    /**
+     * «Видалити всі дані / всі операції»: знімки бази теж містять ці дані й мають зникнути.
+     * false — щось лишилось на диску; викликач показує це користувачу.
+     */
+    fun deleteSnapshots(context: Context): Boolean = deleteSnapshotsIn(File(context.filesDir, SNAPSHOT_DIR))
+
+    internal fun deleteSnapshotsIn(dir: File): Boolean {
+        if (!dir.exists()) return true
+        val ok = dir.deleteRecursively()
+        if (!ok) {
+            CrashReporter.warning(TAG, "Could not delete database snapshots", IllegalStateException(dir.path))
+        }
+        return ok
     }
 
     /**

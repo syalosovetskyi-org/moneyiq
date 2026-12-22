@@ -143,7 +143,7 @@ Any schema change must add a migration and update this file.
 
 - Room is built only via `buildAppDatabase()` (`data/db/DatabaseOpenGuard.kt`), used by Hilt and the widget. There is **no** `fallbackToDestructiveMigration*`.
 - Before Room opens the file, `DatabaseOpenGuard` reads `user_version`: newer than `DB_VERSION` (APK rollback) or a gap in `ALL_MIGRATIONS` → `DbOpenState.Blocked`; the app skips startup work and `MainActivity` shows `DatabaseBlockedScreen` with a raw zip export. Data on disk is untouched.
-- Before any upgrade the db files are copied to `filesDir/db-snapshots/onemoney-v<from>-<ts>.db` (last 3 kept).
+- Before any upgrade the db files are copied to `filesDir/db-snapshots/onemoney-v<from>-<ts>.db`; only the newest is kept, max 7 days (pruned on start), and "delete all data / all transactions" removes them.
 - `exportSchema = true`, schemas in `onemoney/app/schemas/` (CI artifact `room-schemas`); commit the JSON for each new version. Tests: `MigrationChainTest` (1..33 → 34), `DatabaseOpenGuardTest`.
 
 ## DAO write safety (2026-11-04)

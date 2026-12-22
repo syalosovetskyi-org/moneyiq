@@ -63,6 +63,52 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    /**
+     * Екран «базу не відкрито» показується без LockScreen, тому сам експорт закрито
+     * свіжою автентифікацією, коли увімкнено захист входу. Експорт стартує лише з
+     * onAuthenticationSucceeded; будь-яка помилка автентифікації — відмова.
+     */
+    private fun exportDatabaseAfterAuth(fileName: String) {
+        lifecycleScope.launch {
+            val protection = try {
+                settingsRepository.settings.first().loginProtectionEnabled
+            } catch (failure: Exception) {
+                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                // Не знаємо, чи увімкнено захист, — вимагаємо автентифікацію.
+                CrashReporter.warning("MainActivity", "Could not read login protection; requiring auth for export", failure)
+                true
+            }
+            val canAuth = BiometricManager.from(this@MainActivity)
+                .canAuthenticate(BIOMETRIC_STRONG or DEVICE_CREDENTIAL) == BiometricManager.BIOMETRIC_SUCCESS
+            when (org.syalosovetskyi.onemoney.ui.main.decideDatabaseExport(protection, canAuth)) {
+                org.syalosovetskyi.onemoney.ui.main.ExportDecision.EXPORT_NOW -> exportDatabase.launch(fileName)
+                org.syalosovetskyi.onemoney.ui.main.ExportDecision.REFUSE -> {
+                    android.util.Log.w("MainActivity", "Database export refused: protection on, device cannot authenticate")
+                    Toast.makeText(this@MainActivity, R.string.db_export_auth_required, Toast.LENGTH_LONG).show()
+                }
+                org.syalosovetskyi.onemoney.ui.main.ExportDecision.AUTHENTICATE -> BiometricPrompt(
+                    this@MainActivity,
+                    ContextCompat.getMainExecutor(this@MainActivity),
+                    object : BiometricPrompt.AuthenticationCallback() {
+                        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                            exportDatabase.launch(fileName)
+                        }
+                        override fun onAuthenticationError(code: Int, msg: CharSequence) {
+                            android.util.Log.w("MainActivity", "Database export refused: auth error $code")
+                            Toast.makeText(this@MainActivity, R.string.db_export_auth_required, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                ).authenticate(
+                    BiometricPrompt.PromptInfo.Builder()
+                        .setTitle("Zerno")
+                        .setSubtitle(getString(R.string.db_blocked_export))
+                        .setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)
+                        .build()
+                )
+            }
+        }
+    }
+
     override fun attachBaseContext(newBase: Context) {
         // Apply the user-selected app language before the activity resources are resolved.
         super.attachBaseContext(org.syalosovetskyi.onemoney.util.LocaleWrapper.wrap(newBase))
@@ -78,7 +124,7 @@ class MainActivity : FragmentActivity() {
             setContent {
                 onemoneyTheme {
                     org.syalosovetskyi.onemoney.ui.main.DatabaseBlockedScreen(dbState) {
-                        exportDatabase.launch("zerno-db-v${dbState.onDisk}.zip")
+                        exportDatabaseAfterAuth("zerno-db-v${dbState.onDisk}.zip")
                     }
                 }
             }
