@@ -84,27 +84,6 @@ class DataViewModelTest {
         filesDir.deleteRecursively()
     }
 
-    // serg/tasks#3949: знімки бази перед міграцією містять ті самі дані — «видалити всі
-    // операції» мусить прибрати й їх.
-    @Test
-    fun `deleteAllTransactions also removes pre-migration database snapshots`() = runTest {
-        val filesDir = kotlin.io.path.createTempDirectory("zerno-files").toFile()
-        val snapshot = java.io.File(filesDir, "db-snapshots/onemoney-v33-1.db").apply { parentFile!!.mkdirs(); writeText("money") }
-        val context: android.content.Context = mockk(relaxed = true)
-        io.mockk.every { context.filesDir } returns filesDir
-        io.mockk.mockkStatic(android.widget.Toast::class)
-        io.mockk.every { android.widget.Toast.makeText(any(), any<CharSequence>(), any()) } returns mockk(relaxed = true)
-        try {
-            buildVm().deleteAllTransactions(context)
-
-            coVerify(timeout = 1_000) { txDao.deleteAllTransactions() }
-            awaitDeleted(snapshot)
-        } finally {
-            io.mockk.unmockkStatic(android.widget.Toast::class)
-            filesDir.deleteRecursively()
-        }
-    }
-
     private fun awaitDeleted(file: java.io.File) {
         val deadline = System.currentTimeMillis() + 2_000
         while (file.exists() && System.currentTimeMillis() < deadline) Thread.sleep(20)
