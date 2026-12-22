@@ -466,4 +466,13 @@
     <string name="categories_add_expense">Додати витрату</string>
     <string name="categories_add_income">Додати дохід</string>
     <string name="categories_empty_period">У цьому періоді операцій ще немає. Додайте першу кнопкою внизу.</string>
+
+    <!-- Database could not be opened without data loss (serg/tasks#3949) -->
+    <string name="db_blocked_title">Базу даних не відкрито</string>
+    <string name="db_blocked_newer">Дані збережено новішою версією Zerno (схема v%1$d), а ця версія підтримує лише v%2$d. Встановіть новішу версію застосунку.</string>
+    <string name="db_blocked_gap">Не знайдено оновлення бази з версії v%1$d до v%2$d. Встановіть виправлену версію застосунку.</string>
+    <string name="db_blocked_safe">Ваші дані не видалено. Можна зберегти копію файлів бази.</string>
+    <string name="db_blocked_export">Зберегти копію бази</string>
+    <string name="db_export_done">Копію бази збережено</string>
+    <string name="db_export_failed">Не вдалося зберегти копію бази</string>
 </resources>

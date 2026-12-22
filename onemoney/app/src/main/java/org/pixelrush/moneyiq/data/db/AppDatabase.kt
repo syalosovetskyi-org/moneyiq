@@ -377,6 +377,9 @@ val ALL_MIGRATIONS = arrayOf(
     MIGRATION_33_34
 )
 
+/** Версія схеми; на неї ж дивиться [DatabaseOpenGuard] до відкриття Room. */
+const val DB_VERSION = 34
+
 @Database(
     entities = [
         AccountEntity::class,
@@ -384,8 +387,9 @@ val ALL_MIGRATIONS = arrayOf(
         TransactionEntity::class,
         TxOverrideEntity::class
     ],
-    version = 34,
-    exportSchema = false
+    version = DB_VERSION,
+    // Схеми пишуться в app/schemas/ (room.schemaLocation) — для MigrationTestHelper (#3949).
+    exportSchema = true
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {

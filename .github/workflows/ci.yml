@@ -55,6 +55,16 @@ jobs:
           path: onemoney/app/build/reports/tests/
           retention-days: 14
 
+      # Room schema JSON (#3949): must be committed under onemoney/app/schemas/.
+      - name: Upload Room schemas
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: room-schemas
+          path: onemoney/app/schemas/
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Upload Roborazzi screenshots
         uses: actions/upload-artifact@v4
         if: always()

@@ -20,14 +20,11 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import kotlinx.coroutines.flow.first
-import org.syalosovetskyi.onemoney.data.db.ALL_MIGRATIONS
 import org.syalosovetskyi.onemoney.MainActivity
 import org.syalosovetskyi.onemoney.R
-import org.syalosovetskyi.onemoney.data.db.AppDatabase
 import org.syalosovetskyi.onemoney.data.db.entities.TransactionType
 import org.syalosovetskyi.onemoney.ui.theme.Spacing
 import org.syalosovetskyi.onemoney.ui.theme.OneMoneyTheme
-import androidx.room.Room
 import java.text.NumberFormat
 import java.util.*
 
@@ -38,13 +35,8 @@ class BalanceWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         // Прямой доступ к БД (без Hilt — Glance receiver не поддерживает @AndroidEntryPoint)
-        val db = Room.databaseBuilder(
-            context.applicationContext,
-            AppDatabase::class.java,
-            "onemoney.db"
-        )
-            .addMigrations(*ALL_MIGRATIONS)
-            .build()
+        // Той самий будівник, що й у Hilt: знімок перед міграцією, без destructive (#3949).
+        val db = org.syalosovetskyi.onemoney.data.db.buildAppDatabase(context)
 
         val (from, to) = monthRange()
         val totals = try {

@@ -38,6 +38,31 @@ class MainActivity : FragmentActivity() {
     private var lastPausedAt = 0L
     private var isUnlocked   = mutableStateOf(true)
 
+    // Експорт сирих файлів бази з екрана «базу не відкрито» (#3949).
+    private val exportDatabase = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult  // користувач закрив вибір файлу
+        lifecycleScope.launch {
+            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    val out = contentResolver.openOutputStream(uri)
+                        ?: throw java.io.IOException("No output stream for $uri")
+                    out.use { org.syalosovetskyi.onemoney.data.db.DatabaseOpenGuard.exportRawDatabase(this@MainActivity, it) }
+                    true
+                } catch (failure: Exception) {
+                    CrashReporter.warning("MainActivity", "Raw database export failed", failure)
+                    false
+                }
+            }
+            Toast.makeText(
+                this@MainActivity,
+                if (ok) R.string.db_export_done else R.string.db_export_failed,
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
     override fun attachBaseContext(newBase: Context) {
         // Apply the user-selected app language before the activity resources are resolved.
         super.attachBaseContext(org.syalosovetskyi.onemoney.util.LocaleWrapper.wrap(newBase))
@@ -47,6 +72,18 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         requestedScreen.value = intent.getStringExtra("zerno.screen")
         enableEdgeToEdge()
+        val dbState = org.syalosovetskyi.onemoney.data.db.DatabaseOpenGuard.state(this)
+        if (dbState is org.syalosovetskyi.onemoney.data.db.DbOpenState.Blocked) {
+            // Без шляху міграції Room упав би на першому запиті; стирати дані не можна.
+            setContent {
+                onemoneyTheme {
+                    org.syalosovetskyi.onemoney.ui.main.DatabaseBlockedScreen(dbState) {
+                        exportDatabase.launch("zerno-db-v${dbState.onDisk}.zip")
+                    }
+                }
+            }
+            return
+        }
         setContent {
             val settings by settingsRepository.settings.collectAsStateWithLifecycle(
                 initialValue = org.syalosovetskyi.onemoney.data.repository.AppSettings()

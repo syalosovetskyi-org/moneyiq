@@ -132,11 +132,21 @@ android {
         }
     }
 
+    sourceSets {
+        getByName("androidTest").assets.srcDir("$projectDir/schemas")
+    }
+
     lint {
         // Workaround for IncompatibleClassChangeError in NonNullableMutableLiveDataDetector
         // caused by version incompatibility between androidx.lifecycle lint and Kotlin Analysis API
         disable += "NullSafeMutableLiveData"
     }
+}
+
+// Room schema JSON per version (serg/tasks#3949): commit app/schemas/ so that
+// MigrationTestHelper can build every past version for migration tests.
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 dependencies {
