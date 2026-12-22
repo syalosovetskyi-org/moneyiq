@@ -466,4 +466,6 @@
     <string name="db_export_failed">Could not save the database copy</string>
     <string name="db_export_auth_required">Identity confirmation is required to save the database copy</string>
     <string name="db_snapshots_delete_failed">Could not delete pre-upgrade database copies</string>
+    <!-- App lock screen (serg/tasks#3950) -->
+    <string name="lock_unlock">Unlock</string>
 </resources>

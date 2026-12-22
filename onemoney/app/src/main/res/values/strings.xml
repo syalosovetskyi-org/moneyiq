@@ -477,4 +477,6 @@
     <string name="db_export_failed">Не вдалося зберегти копію бази</string>
     <string name="db_export_auth_required">Для збереження копії бази потрібне підтвердження особи</string>
     <string name="db_snapshots_delete_failed">Не вдалося видалити копії бази перед оновленням</string>
+    <!-- App lock screen (serg/tasks#3950) -->
+    <string name="lock_unlock">Розблокувати</string>
 </resources>

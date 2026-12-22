@@ -472,4 +472,6 @@
     <string name="db_export_failed">Не удалось сохранить копию базы</string>
     <string name="db_export_auth_required">Для сохранения копии базы нужно подтверждение личности</string>
     <string name="db_snapshots_delete_failed">Не удалось удалить копии базы перед обновлением</string>
+    <!-- App lock screen (serg/tasks#3950) -->
+    <string name="lock_unlock">Разблокировать</string>
 </resources>
