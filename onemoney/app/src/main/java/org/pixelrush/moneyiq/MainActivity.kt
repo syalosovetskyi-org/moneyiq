@@ -38,6 +38,77 @@ class MainActivity : FragmentActivity() {
     private var lastPausedAt = 0L
     private var isUnlocked   = mutableStateOf(true)
 
+    // Експорт сирих файлів бази з екрана «базу не відкрито» (#3949).
+    private val exportDatabase = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult  // користувач закрив вибір файлу
+        lifecycleScope.launch {
+            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    val out = contentResolver.openOutputStream(uri)
+                        ?: throw java.io.IOException("No output stream for $uri")
+                    out.use { org.syalosovetskyi.onemoney.data.db.DatabaseOpenGuard.exportRawDatabase(this@MainActivity, it) }
+                    true
+                } catch (failure: Exception) {
+                    CrashReporter.warning("MainActivity", "Raw database export failed", failure)
+                    false
+                }
+            }
+            Toast.makeText(
+                this@MainActivity,
+                if (ok) R.string.db_export_done else R.string.db_export_failed,
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    /**
+     * Екран «базу не відкрито» показується без LockScreen, тому сам експорт закрито
+     * свіжою автентифікацією, коли увімкнено захист входу. Експорт стартує лише з
+     * onAuthenticationSucceeded; будь-яка помилка автентифікації — відмова.
+     */
+    private fun exportDatabaseAfterAuth(fileName: String) {
+        lifecycleScope.launch {
+            val protection = try {
+                settingsRepository.settings.first().loginProtectionEnabled
+            } catch (failure: Exception) {
+                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                // Не знаємо, чи увімкнено захист, — вимагаємо автентифікацію.
+                CrashReporter.warning("MainActivity", "Could not read login protection; requiring auth for export", failure)
+                true
+            }
+            val canAuth = BiometricManager.from(this@MainActivity)
+                .canAuthenticate(BIOMETRIC_STRONG or DEVICE_CREDENTIAL) == BiometricManager.BIOMETRIC_SUCCESS
+            when (org.syalosovetskyi.onemoney.ui.main.decideDatabaseExport(protection, canAuth)) {
+                org.syalosovetskyi.onemoney.ui.main.ExportDecision.EXPORT_NOW -> exportDatabase.launch(fileName)
+                org.syalosovetskyi.onemoney.ui.main.ExportDecision.REFUSE -> {
+                    android.util.Log.w("MainActivity", "Database export refused: protection on, device cannot authenticate")
+                    Toast.makeText(this@MainActivity, R.string.db_export_auth_required, Toast.LENGTH_LONG).show()
+                }
+                org.syalosovetskyi.onemoney.ui.main.ExportDecision.AUTHENTICATE -> BiometricPrompt(
+                    this@MainActivity,
+                    ContextCompat.getMainExecutor(this@MainActivity),
+                    object : BiometricPrompt.AuthenticationCallback() {
+                        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                            exportDatabase.launch(fileName)
+                        }
+                        override fun onAuthenticationError(code: Int, msg: CharSequence) {
+                            android.util.Log.w("MainActivity", "Database export refused: auth error $code")
+                            Toast.makeText(this@MainActivity, R.string.db_export_auth_required, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                ).authenticate(
+                    BiometricPrompt.PromptInfo.Builder()
+                        .setTitle("Zerno")
+                        .setSubtitle(getString(R.string.db_blocked_export))
+                        .setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)
+                        .build()
+                )
+            }
+        }
+    }
+
     override fun attachBaseContext(newBase: Context) {
         // Apply the user-selected app language before the activity resources are resolved.
         super.attachBaseContext(org.syalosovetskyi.onemoney.util.LocaleWrapper.wrap(newBase))
@@ -47,6 +118,18 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         requestedScreen.value = intent.getStringExtra("zerno.screen")
         enableEdgeToEdge()
+        val dbState = org.syalosovetskyi.onemoney.data.db.DatabaseOpenGuard.state(this)
+        if (dbState is org.syalosovetskyi.onemoney.data.db.DbOpenState.Blocked) {
+            // Без шляху міграції Room упав би на першому запиті; стирати дані не можна.
+            setContent {
+                onemoneyTheme {
+                    org.syalosovetskyi.onemoney.ui.main.DatabaseBlockedScreen(dbState) {
+                        exportDatabaseAfterAuth("zerno-db-v${dbState.onDisk}.zip")
+                    }
+                }
+            }
+            return
+        }
         setContent {
             val settings by settingsRepository.settings.collectAsStateWithLifecycle(
                 initialValue = org.syalosovetskyi.onemoney.data.repository.AppSettings()

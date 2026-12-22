@@ -426,7 +426,7 @@ fun DataScreen(
         ResetDataDialog(
             onDeleteAll = {
                 showResetDialog = false
-                viewModel.deleteAllData()
+                viewModel.deleteAllData(context)
             },
             onDeleteTransactions = {
                 showResetDialog = false

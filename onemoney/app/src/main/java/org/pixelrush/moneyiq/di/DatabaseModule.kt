@@ -1,13 +1,12 @@
 package org.syalosovetskyi.onemoney.di
 
 import android.content.Context
-import androidx.room.Room
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
-import org.syalosovetskyi.onemoney.data.db.ALL_MIGRATIONS
+import org.syalosovetskyi.onemoney.data.db.buildAppDatabase
 import org.syalosovetskyi.onemoney.data.db.AppDatabase
 import org.syalosovetskyi.onemoney.data.db.dao.AccountDao
 import org.syalosovetskyi.onemoney.data.db.dao.CategoryDao
@@ -22,10 +21,9 @@ object DatabaseModule {
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext ctx: Context): AppDatabase =
-        Room.databaseBuilder(ctx, AppDatabase::class.java, "onemoney.db")
-            .addMigrations(*ALL_MIGRATIONS)
-            .fallbackToDestructiveMigration(dropAllTables = true)
-            .build()
+        // Без fallbackToDestructiveMigration: відкат APK чи забута міграція більше не
+        // стирають гроші, а показують екран «базу не відкрито» (serg/tasks#3949).
+        buildAppDatabase(ctx)
 
     @Provides fun provideAccountDao(db: AppDatabase): AccountDao = db.accountDao()
     @Provides fun provideCategoryDao(db: AppDatabase): CategoryDao = db.categoryDao()

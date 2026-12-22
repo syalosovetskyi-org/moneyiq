@@ -68,13 +68,26 @@ class DataViewModelTest {
     fun `deleteAllData clears transactions accounts and categories`() = runTest {
         val vm = buildVm()
 
-        vm.deleteAllData()
+        val filesDir = kotlin.io.path.createTempDirectory("zerno-files").toFile()
+        val snapshot = java.io.File(filesDir, "db-snapshots/onemoney-v33-1.db").apply { parentFile!!.mkdirs(); writeText("money") }
+        val context: android.content.Context = mockk(relaxed = true)
+        io.mockk.every { context.filesDir } returns filesDir
+
+        vm.deleteAllData(context)
 
         coVerify(timeout = 1_000) {
             txDao.deleteAllTransactions()
             accountDao.deleteAllAccounts()
             categoryDao.deleteAllCategories()
         }
+        awaitDeleted(snapshot)
+        filesDir.deleteRecursively()
+    }
+
+    private fun awaitDeleted(file: java.io.File) {
+        val deadline = System.currentTimeMillis() + 2_000
+        while (file.exists() && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        assertTrue("snapshot must be deleted: $file", !file.exists())
     }
 
     @Test

@@ -38,7 +38,21 @@ class onemoneyApp : Application() {
         super.onCreate()
         CrashReporter.initialize(this)
 
+        // База з версією, до якої немає шляху міграції (відкат APK / забута міграція):
+        // нічого не сіємо й не плануємо — будь-яке звернення до Room тут кине виняток.
+        // MainActivity покаже екран «базу не відкрито» з експортом копії (#3949).
+        val dbState = org.syalosovetskyi.onemoney.data.db.DatabaseOpenGuard.state(this)
+        if (dbState is org.syalosovetskyi.onemoney.data.db.DbOpenState.Blocked) {
+            CrashReporter.error(
+                TAG, "Database blocked, startup work skipped",
+                IllegalStateException("on-disk v${dbState.onDisk}, app v${dbState.supported}: ${dbState.reason}")
+            )
+            return
+        }
+
         appScope.launch { seedInitialData() }
+        // Знімки бази перед міграцією живуть недовго: останній і не довше тижня (#3949).
+        appScope.launch { org.syalosovetskyi.onemoney.data.db.DatabaseOpenGuard.pruneExpiredSnapshots(this@onemoneyApp) }
         appScope.launch {
             settingsRepository.settings.map { Triple(it.monoflowUrl, it.monoflowToken, it.monoflowAutoSync) }
                 .distinctUntilChanged().collect { (url, token, auto) ->
